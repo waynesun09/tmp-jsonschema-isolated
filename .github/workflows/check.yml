@@ -1,0 +1,38 @@
+name: jsonschema isolated install check
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: fullsend commit to take the step from
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        start: [clean, user-site-copy]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Fetch action.yml at the given commit
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          curl -fsSL -o action.yml "https://raw.githubusercontent.com/fullsend-ai/fullsend/${REF}/action.yml"
+          yq '.runs.steps[] | select(.name == "Install validation dependencies") | .run' action.yml > step.sh
+          wc -l step.sh
+      - name: Runner facts
+        run: |
+          echo "uid=$(id -u) python3=$(command -v python3) $(python3 --version)"
+          python3 -I -c 'import jsonschema' 2>&1 | tail -1 || true
+      - name: Put a jsonschema copy in the user site only
+        if: matrix.start == 'user-site-copy'
+        run: |
+          python3 -m pip install --quiet --user --break-system-packages "jsonschema>=4.18.0"
+          python3 -c 'import jsonschema; print("plain python3 sees", jsonschema.__file__)'
+      - name: Run the Install validation dependencies step
+        run: bash step.sh
+      - name: Import with an isolated python3
+        run: python3 -I -c 'import importlib.metadata as m, jsonschema; jsonschema.Draft202012Validator; print("python3 -I imports jsonschema", m.version("jsonschema"), "from", jsonschema.__file__)'
