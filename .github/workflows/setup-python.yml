@@ -1,0 +1,32 @@
+name: jsonschema install with setup-python
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: fullsend commit to take the step from
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Fetch action.yml at the given commit
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          curl -fsSL -o action.yml "https://raw.githubusercontent.com/fullsend-ai/fullsend/${REF}/action.yml"
+          yq '.runs.steps[] | select(.name == "Install validation dependencies") | .run' action.yml > step.sh
+      - name: Runner facts
+        run: echo "uid=$(id -u) python3=$(command -v python3) $(python3 --version)"
+      - name: Run the Install validation dependencies step
+        run: bash step.sh
+      - name: Import with an isolated python3, and check file ownership
+        run: |
+          python3 -I -c 'import importlib.metadata as m, jsonschema; jsonschema.Draft202012Validator; print("python3 -I imports jsonschema", m.version("jsonschema"), "from", jsonschema.__file__)'
+          f=$(python3 -I -c 'import jsonschema, os; print(os.path.dirname(jsonschema.__file__))')
+          echo "owner of $f: $(stat -c %U "$f")"
+          test "$(stat -c %U "$f")" = "$(id -un)"
